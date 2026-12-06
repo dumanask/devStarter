@@ -24,7 +24,7 @@ public static class PickerSources
 {
     const string GNew = "Yeni";
     const string GVsCode = "VS Code — son klasörler";
-    const string GChromeGroups = "Chrome — sekme grupları (güncel sekmeleriyle açılır)";
+    const string GChromeGroups = "Chrome — sekme grupları (grup olarak açılır)";
     const string GChromeOpen = "Chrome — şu an açık sayfalar";
     const string GChromeFolders = "Chrome — yer imi klasörleri (hepsi tek pencerede)";
     const string GChromeBookmarks = "Chrome — yer imleri";

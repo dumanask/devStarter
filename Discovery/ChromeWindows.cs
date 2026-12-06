@@ -36,6 +36,34 @@ public static class ChromeWindows
         }
     }
 
+    // Bu profile ait (ya da profili anlaşılamayan) Chrome pencereleri; profileDir boşsa hepsi.
+    // Profil, araç çubuğundaki avatar düğmesinin adından anlaşılır. Boş "Yeni sekme" pencereleri de dahildir.
+    public static List<IntPtr> WindowsOfProfile(string profileDir)
+    {
+        var windows = ChromeTopWindows().Select(w => w.Hwnd).ToList();
+        if (profileDir.Length == 0) return windows;
+        var avatarCond = new PropertyCondition(AutomationElement.ClassNameProperty, "AvatarToolbarButton");
+        var result = new List<IntPtr>();
+        foreach (var h in windows)
+        {
+            string avatar = "";
+            try { avatar = AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, avatarCond)?.Current.Name ?? ""; }
+            catch { }
+            var dir = ProfileOfAvatar(avatar);
+            if (dir == null || dir == profileDir) result.Add(h);   // profili anlaşılamayan pencere de denenir
+        }
+        return result;
+    }
+
+    // Avatar düğmesinin adında geçen en uzun profil adı ("Ali" ile "Alihan…" karışmasın)
+    static string? ProfileOfAvatar(string avatar)
+        => avatar.Length == 0
+            ? null
+            : ChromeProfiles.Load()
+                .Where(p => p.Name.Length > 0 && avatar.Contains(p.Name, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.Name.Length)
+                .FirstOrDefault()?.Dir;
+
     // Görünen sayfası bu adreslerden biri olan Chrome penceresi (profil biliniyorsa aynı profilde)
     public static IntPtr FindOpen(IEnumerable<string> urls, string profileDir)
     {
@@ -66,7 +94,7 @@ public static class ChromeWindows
         var profiles = ChromeProfiles.Load();
         var editCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit);
         var avatarCond = new PropertyCondition(AutomationElement.ClassNameProperty, "AvatarToolbarButton");
-        var tabStripCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Tab);
+        var tabStripCond = new PropertyCondition(AutomationElement.ClassNameProperty, "TabStrip");
         var tabItemCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem);
 
         foreach (var (hwnd, title) in ChromeTopWindows())
@@ -89,10 +117,10 @@ public static class ChromeWindows
                     .OrderByDescending(p => p.Name.Length)
                     .FirstOrDefault();
 
-                // Sekme sayısı yalnızca sekme şeridinden (web içeriğine inmeden)
+                // Sekme sayısı yalnızca Chrome'un sekme şeridinden (sınıf adıyla; sayfa içindeki sekme listeleri karışmasın)
                 int tabs = 0;
                 var strip = w.FindFirst(TreeScope.Descendants, tabStripCond);
-                if (strip != null) tabs = strip.FindAll(TreeScope.Children, tabItemCond).Count;
+                if (strip != null) tabs = strip.FindAll(TreeScope.Descendants, tabItemCond).Count;
 
                 result.Add(new ChromeOpenPage(profile?.Dir ?? "", profile?.Name ?? "", StripSuffix(title), url, tabs, hwnd));
             }

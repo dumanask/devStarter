@@ -47,7 +47,8 @@ public partial class PickerWindow : Window
 
     void Position()
     {
-        var wa = SystemParameters.WorkArea;
+        // Sahibinin (kenar çubuğu / düzenleyici) bulunduğu ekran; yoksa ana ekran
+        var wa = Owner != null ? Monitors.WorkAreaOf(Owner) : SystemParameters.WorkArea;
         ItemList.MaxHeight = Math.Min(520, Math.Max(240, wa.Height - 170));
         var size = new Size(ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : 600);
 

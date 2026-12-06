@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer watchTimer;
     readonly DispatcherTimer hideTimer;
     readonly DispatcherTimer toastTimer;
-    Rect lastWorkArea;
+    string lastMonitors = "";
     bool expanded = true;
     double expandedSize;
     int keepOpen;                          // açık menü / seçici / düzenleyici sayısı
@@ -48,17 +48,20 @@ public partial class MainWindow : Window
         ProjectList.ItemsSource = view;
         settings.Projects.CollectionChanged += (_, _) => UpdateEmpty();
 
-        lastWorkArea = SystemParameters.WorkArea;
+        lastMonitors = Monitors.Fingerprint();
         ApplyLayout();
         UpdateEmpty();
+        // Pencere tanıtıcısı oluşunca konumu fiziksel piksel olarak da uygula (çok ekran / farklı ölçek)
+        SourceInitialized += (_, _) => ApplyLayout();
 
         watchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         watchTimer.Tick += (_, _) =>
         {
-            var wa = SystemParameters.WorkArea;
-            if (wa != lastWorkArea)
+            // Ekran eklendi/çıkarıldı, çözünürlük, ölçek veya görev çubuğu değişti
+            var now = Monitors.Fingerprint();
+            if (now != lastMonitors)
             {
-                lastWorkArea = wa;
+                lastMonitors = now;
                 ApplyLayout();
                 ScheduleRecover();
             }
@@ -179,7 +182,7 @@ public partial class MainWindow : Window
             ScheduleRecover();
             return;
         }
-        lastWorkArea = SystemParameters.WorkArea;
+        lastMonitors = Monitors.Fingerprint();
         ApplyLayout();
         ShowWindow(h, SW_HIDE);
         ShowWindow(h, SW_SHOWNA);
@@ -209,7 +212,10 @@ public partial class MainWindow : Window
 
     void ApplyLayout()
     {
-        var wa = SystemParameters.WorkArea;
+        // Seçilen ekranın çalışma alanı, o ekranın ölçeğiyle DIP'e çevrilmiş hâli
+        var monitor = Monitors.Resolve(settings.Monitor);
+        var wa = monitor.WorkDip;
+        currentWork = wa;
         bool top = IsTop;
         bool right = settings.Dock == DockSide.Right;
         bool cards = settings.View == ViewMode.Cards;
@@ -291,10 +297,23 @@ public partial class MainWindow : Window
             Toast.Placement = right ? PlacementMode.Left : PlacementMode.Right;
         }
 
+        // Ekranlar farklı ölçekteyse WPF'in DIP→piksel çevrimi pencerenin o anki ekranına göre yapılır;
+        // konumu seçilen ekranın ölçeğiyle doğrudan fiziksel piksel olarak da veriyoruz.
+        // Ölçek değişirse WM_DPICHANGED gelir ve yerleşim bir kez daha uygulanır (RecoverWindow).
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            var s = monitor.Scale;
+            SetWindowPos(hwnd, HWND_TOPMOST, (int)Math.Round(Left * s), (int)Math.Round(Top * s),
+                (int)Math.Round(Width * s), (int)Math.Round(Height * s), SWP_NOACTIVATE);
+        }
+
         if (!settings.AutoHide) expanded = true;
         SetSizeImmediate(expanded);
         UpdateEmpty();
     }
+
+    Rect currentWork = SystemParameters.WorkArea;
 
     // Alt çubuk: [+ Yeni proje] [görünüm] [⋯]
     void LayoutFooter(bool top, bool cards)
@@ -776,6 +795,35 @@ public partial class MainWindow : Window
         dock.Items.Add(Mi("Üst", () => SetDock(DockSide.Top), settings.Dock == DockSide.Top));
         cm.Items.Add(dock);
 
+        // Birden çok ekran varsa: kenar çubuğu hangi ekranda dursun
+        var monitors = Monitors.All();
+        if (monitors.Count > 1)
+        {
+            var current = Monitors.Resolve(settings.Monitor);
+            var primary = monitors.FirstOrDefault(m => m.Primary);
+            var screen = new MenuItem { Header = "Ekran" };
+            for (int i = 0; i < monitors.Count; i++)
+            {
+                var m = monitors[i];
+                screen.Items.Add(Mi(Monitors.Label(m, i + 1, primary), () => SetMonitor(m), m.Device == current.Device));
+            }
+            if (Monitors.EdgeShared(current, settings.Dock))
+            {
+                var edge = settings.Dock switch { DockSide.Left => "sol", DockSide.Right => "sağ", _ => "üst" };
+                screen.Items.Add(new Separator());
+                screen.Items.Add(new MenuItem
+                {
+                    Header = new TextBlock
+                    {
+                        Text = $"Bu ekranın {edge} kenarı diğer ekrana bitişik: fare orada\ndurmadan geçtiği için şeridi yakalamak zor olabilir.",
+                        Opacity = 0.75
+                    },
+                    IsEnabled = false
+                });
+            }
+            cm.Items.Add(screen);
+        }
+
         var mode = new MenuItem { Header = "Görünüm" };
         mode.Items.Add(Mi("İkonlar", () => SetView(ViewMode.Icons), settings.View == ViewMode.Icons));
         mode.Items.Add(Mi("Kartlar", () => SetView(ViewMode.Cards), settings.View == ViewMode.Cards));
@@ -826,6 +874,25 @@ public partial class MainWindow : Window
         RestartHide();
     }
 
+    void SetMonitor(MonitorInfo m)
+    {
+        settings.Monitor = new MonitorPref
+        {
+            Device = m.Device,
+            X = m.Bounds.Left,
+            Y = m.Bounds.Top,
+            Width = m.Bounds.Width,
+            Height = m.Bounds.Height
+        };
+        Save();
+        Toast.IsOpen = false;
+        expanded = true;
+        ApplyLayout();
+        // Ekranların ölçeği farklıysa pencere taşınınca DPI değişir; yerleşimi bir kez daha uygula
+        Dispatcher.BeginInvoke(ApplyLayout, DispatcherPriority.Background);
+        RestartHide();
+    }
+
     void SetView(ViewMode m)
     {
         settings.View = m;
@@ -870,7 +937,7 @@ public partial class MainWindow : Window
 
     Point PickerPosition(Size s)
     {
-        var wa = SystemParameters.WorkArea;
+        var wa = currentWork;
         double y = wa.Top + Math.Max(0, (wa.Height - s.Height) / 2);
         return settings.Dock switch
         {

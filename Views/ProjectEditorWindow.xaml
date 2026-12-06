@@ -188,7 +188,7 @@
                                         Padding="10,7" Margin="0,0,0,8">
                                     <StackPanel>
                                         <TextBlock TextWrapping="Wrap" FontSize="12"
-                                                   Text="Bu hedef bir Chrome sekme grubuna bağlı: açılınca grubun o anki sekmeleri açılır (gruba sonradan eklediklerin dahil). Aşağıdaki liste yalnızca grup bulunamazsa kullanılır."/>
+                                                   Text="Bu hedef bir Chrome sekme grubuna bağlı: açılınca Chrome'da grup olarak açılır, zaten açıksa ona geçilir. Bunun için grubun adı olmalı ve Chrome'un yer imleri çubuğunda görünmeli. Olmazsa grubun o anki sekmeleri ayrı açılır; aşağıdaki liste yalnızca grup hiç bulunamazsa kullanılır."/>
                                         <Button Content="Gruptan ayır (yalnızca aşağıdaki listeyi kullan)" Click="UnlinkGroup_Click"
                                                 HorizontalAlignment="Left" Margin="0,7,0,0" FontSize="12"/>
                                     </StackPanel>

@@ -62,11 +62,24 @@ public class ChromeLauncher : ILauncher
         string? note = null;
         var urls = t.Urls.Select(NormalizeUrl).ToList();
 
-        // Sekme grubuna bağlıysa grubun o anki sekmeleri (gruba sonradan eklenenler dahil)
+        // Sekme grubuna bağlıysa: önce gerçek grup olarak açmayı dene (yer imleri çubuğundaki kayıtlı grup düğmesi).
+        // Grup açıksa Chrome yenisini açmadan ona geçer. Olmazsa grubun o anki sekmeleri ayrı sekmeler olarak açılır.
         if (t.ChromeGroupId.Length > 0)
         {
             var group = ChromeTabGroups.Find(t.ChromeProfile, t.ChromeGroupId);
-            if (group != null && group.Urls.Count > 0) urls = group.Urls;
+            var title = group?.Title ?? "";
+            if (title.Length > 0)
+            {
+                var opened = ChromeGroupOpener.TryOpen(title, t.ChromeProfile, exe);
+                if (opened.Opened) return Task.FromResult<string?>(opened.WasAlreadyOpen ? OpenWindows.AlreadyOpen : null);
+            }
+            if (group != null && group.Urls.Count > 0)
+            {
+                urls = group.Urls;
+                note = title.Length == 0
+                    ? "Grubun adı olmadığı için sekmeler grup olarak değil ayrı açıldı (Chrome'da gruba ad verirsen grup olarak açılır)"
+                    : "Grup düğmesi yer imleri çubuğunda bulunamadı; sekmeler ayrı açıldı (Chrome'da yer imleri çubuğunu göster: Ctrl+Shift+B)";
+            }
             else note = "Chrome sekme grubu bulunamadı (silinmiş olabilir); son kayıtlı sayfalar açıldı";
         }
 
