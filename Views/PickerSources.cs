@@ -7,13 +7,14 @@ using Microsoft.Win32;
 
 namespace DevStarter.Views;
 
-// Seçici penceresinden gelen Chrome seçimi: tek sayfa veya bir grup (klasör / profil)
-public record ChromePick(string ProfileDir, List<string> Urls, string Label, bool IsGroup)
+// Seçici penceresinden gelen Chrome seçimi: tek sayfa veya bir grup (sekme grubu / yer imi klasörü / profil)
+public record ChromePick(string ProfileDir, List<string> Urls, string Label, bool IsGroup, string TabGroupId = "")
 {
     public LaunchTarget ToTarget() => new()
     {
         Kind = TargetKind.Chrome,
         ChromeProfile = ProfileDir,
+        ChromeGroupId = TabGroupId,
         Urls = Urls.ToList(),
         Label = IsGroup ? Label : ""
     };
@@ -23,6 +24,7 @@ public static class PickerSources
 {
     const string GNew = "Yeni";
     const string GVsCode = "VS Code — son klasörler";
+    const string GChromeGroups = "Chrome — sekme grupları (güncel sekmeleriyle açılır)";
     const string GChromeOpen = "Chrome — şu an açık sayfalar";
     const string GChromeFolders = "Chrome — yer imi klasörleri (hepsi tek pencerede)";
     const string GChromeBookmarks = "Chrome — yer imleri";
@@ -98,7 +100,7 @@ public static class PickerSources
             });
 
         // Sıra: açık sayfalar ve klasörler üstte, uzun listeler (yer imleri, uygulamalar) altta
-        items.AddRange(chromeItems.Where(i => i.Group is GChromeOpen or GChromeFolders));
+        items.AddRange(chromeItems.Where(i => i.Group is GChromeGroups or GChromeOpen or GChromeFolders));
 
         foreach (var b in blender)
             items.Add(new PickerItem
@@ -142,7 +144,7 @@ public static class PickerSources
             () => PickFile(owner, "Program seç", "Programlar (*.exe;*.lnk;*.bat;*.cmd)|*.exe;*.lnk;*.bat;*.cmd|Tüm dosyalar (*.*)|*.*",
                 f => add(new LaunchTarget { Kind = TargetKind.Custom, Path = f }))));
 
-        items.AddRange(chromeItems.Where(i => i.Group is not (GChromeOpen or GChromeFolders)));
+        items.AddRange(chromeItems.Where(i => i.Group is not (GChromeGroups or GChromeOpen or GChromeFolders)));
 
         foreach (var a in apps)
         {
@@ -166,6 +168,20 @@ public static class PickerSources
     {
         var items = new List<PickerItem>();
 
+        // Kayıtlı sekme grupları: proje açılınca grubun o anki sekmeleri tek pencerede açılır
+        foreach (var g in ChromeTabGroups.Load())
+        {
+            var group = g;
+            var first = group.Urls.FirstOrDefault() ?? "";
+            items.Add(new PickerItem
+            {
+                Group = GChromeGroups, Title = group.DisplayTitle, Kind = TargetKind.Chrome,
+                Subtitle = $"{group.Tabs.Count} sekme  ·  {Host(first)}  ·  {group.ProfileName}",
+                Run = () => pick(new ChromePick(group.ProfileDir, group.Urls, group.Title.Length > 0 ? group.Title : $"Sekme grubu · {Host(first)}",
+                    true, group.Id))
+            });
+        }
+
         foreach (var page in ChromeWindows.Load())
         {
             var pg = page;
@@ -179,16 +195,17 @@ public static class PickerSources
         }
         items.Add(new PickerItem
         {
-            Group = GChromeOpen, Title = "Bir pencerenin tüm sekmeleri nasıl eklenir?", Glyph = "",
-            Subtitle = "Chrome'da Ctrl+Shift+D → bir klasöre kaydet → aşağıdan o klasörü seç",
+            Group = GChromeOpen, Title = "Bir işin tüm sekmeleri nasıl eklenir?", Glyph = "",
+            Subtitle = "En kolayı: Chrome'da sekmeleri bir gruba topla; grup burada \"sekme grupları\" altında çıkar",
             Run = () => MessageBox.Show(owner,
-                "Chrome, çalışırken açık sekmelerin adreslerini dışarıya vermiyor; devStarter her pencerede " +
-                "yalnızca o an görünen sayfayı okuyabiliyor.\n\n" +
-                "Bir pencerenin tüm sekmelerini projeye bağlamak için:\n" +
-                "1. O Chrome penceresinde Ctrl+Shift+D'ye bas (Tüm sekmeleri yer işaretlerine ekle).\n" +
-                "2. Klasöre proje adını ver (ör. OyunProjem) ve kaydet.\n" +
-                "3. Burada \"Chrome — yer imi klasörleri\" altından o klasörü seç.\n\n" +
-                "Proje açılınca klasördeki tüm sayfalar tek pencerede sekme olarak açılır.",
+                "En kolay yol: sekme grubu\n" +
+                "1. Chrome'da o işin sekmelerine sağ tıkla → \"Sekmeyi yeni gruba ekle\", gruba bir ad ver (ör. OyunProjem).\n" +
+                "2. Chrome grubu kendiliğinden kaydeder; burada \"Chrome — sekme grupları\" altında görünür.\n" +
+                "3. Grubu seç. Proje açılınca grubun o anki sekmeleri tek pencerede açılır; gruba sonradan eklediğin sekmeler de gelir.\n\n" +
+                "Alternatif: yer imi klasörü\n" +
+                "Pencerede Ctrl+Shift+D (Tüm sekmeleri yer işaretlerine ekle) → klasöre ad ver → burada " +
+                "\"Chrome — yer imi klasörleri\" altından seç.\n\n" +
+                "Not: Chrome açık sekmelerin adreslerini dışarıya vermiyor; \"şu an açık sayfalar\" yalnızca her pencerenin görünen sayfasını gösterir.",
                 "devStarter", MessageBoxButton.OK, MessageBoxImage.Information)
         });
 
@@ -232,7 +249,11 @@ public static class PickerSources
     }
 
     static string Host(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.Length > 0 ? u.Host : url;
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return url;
+        if (u.IsFile) return Path.GetFileName(u.LocalPath);
+        return u.Host.Length > 0 ? u.Host : url;
+    }
 
     static PickerItem Other(string title, string subtitle, TargetKind kind, Action run)
         => new() { Group = GOther, Title = title, Subtitle = subtitle, Kind = kind, Run = run };

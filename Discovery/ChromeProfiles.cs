@@ -14,14 +14,16 @@ public static class ChromeProfiles
 {
     static List<ChromeProfile>? cache;
 
+    public static readonly string UserDataDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "User Data");
+
     public static List<ChromeProfile> Load()
     {
         if (cache != null) return cache;
         var list = new List<ChromeProfile>();
         try
         {
-            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Google", "Chrome", "User Data", "Local State");
+            var file = Path.Combine(UserDataDir, "Local State");
             if (File.Exists(file))
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(file));

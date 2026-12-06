@@ -80,6 +80,7 @@ public partial class ProjectEditorWindow : Window
         BrowseButton.Visibility = k == TargetKind.Url && KindInfo.IsWebUrl(t.Path) ? Visibility.Collapsed : Visibility.Visible;
 
         Show(UrlsRow, k == TargetKind.Chrome);
+        Show(GroupNote, t.IsChromeGroup);
         Show(ProfileRow, k == TargetKind.Chrome);
 
         Show(ArgsRow, k is not (TargetKind.Folder or TargetKind.Url));
@@ -236,6 +237,14 @@ public partial class ProjectEditorWindow : Window
                     : "Eklendi.";
             })) { Owner = this };
         picker.Show();
+    }
+
+    void UnlinkGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } t) return;
+        t.ChromeGroupId = "";
+        UpdateForm();
+        TestResult.Text = "Gruptan ayrıldı: artık yalnızca listedeki sayfalar açılır.";
     }
 
     static void AppendUrls(LaunchTarget t, ChromePick pick)

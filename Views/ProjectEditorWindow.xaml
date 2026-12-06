@@ -184,6 +184,15 @@
 
                             <StackPanel x:Name="UrlsRow">
                                 <TextBlock Text="Açılacak sayfalar (her satıra bir adres)" Style="{StaticResource FieldLabel}"/>
+                                <Border x:Name="GroupNote" CornerRadius="8" Background="#1A3B82F6" BorderBrush="#553B82F6" BorderThickness="1"
+                                        Padding="10,7" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock TextWrapping="Wrap" FontSize="12"
+                                                   Text="Bu hedef bir Chrome sekme grubuna bağlı: açılınca grubun o anki sekmeleri açılır (gruba sonradan eklediklerin dahil). Aşağıdaki liste yalnızca grup bulunamazsa kullanılır."/>
+                                        <Button Content="Gruptan ayır (yalnızca aşağıdaki listeyi kullan)" Click="UnlinkGroup_Click"
+                                                HorizontalAlignment="Left" Margin="0,7,0,0" FontSize="12"/>
+                                    </StackPanel>
+                                </Border>
                                 <TextBox Text="{Binding UrlsText, UpdateSourceTrigger=LostFocus}" AcceptsReturn="True"
                                          TextWrapping="NoWrap" MinHeight="96" MaxHeight="200" VerticalScrollBarVisibility="Auto"/>
                                 <Button Content="+ Açık sayfa veya yer imi ekle…" Click="AddChromePage_Click"

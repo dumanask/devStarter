@@ -6,7 +6,7 @@ using DevStarter.Services;
 
 namespace DevStarter.Discovery;
 
-public record ChromeOpenPage(string ProfileDir, string ProfileName, string Title, string Url, int TabCount);
+public record ChromeOpenPage(string ProfileDir, string ProfileName, string Title, string Url, int TabCount, IntPtr Hwnd = default);
 
 // Şu an açık Chrome pencerelerindeki aktif sayfalar (UI Automation ile adres çubuğundan okunur).
 // Chrome çalışırken oturum dosyasını kilitlediği için tüm sekmelerin adresleri diskten okunamıyor;
@@ -34,6 +34,30 @@ public static class ChromeWindows
             Log.Error(ex, "Chrome windows (UIA)");
             return new List<ChromeOpenPage>();
         }
+    }
+
+    // Görünen sayfası bu adreslerden biri olan Chrome penceresi (profil biliniyorsa aynı profilde)
+    public static IntPtr FindOpen(IEnumerable<string> urls, string profileDir)
+    {
+        var wanted = urls.Select(NormUrl).Where(u => u.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0) return IntPtr.Zero;
+        foreach (var page in Load())
+        {
+            if (profileDir.Length > 0 && page.ProfileDir.Length > 0 && page.ProfileDir != profileDir) continue;
+            if (wanted.Contains(NormUrl(page.Url))) return page.Hwnd;
+        }
+        return IntPtr.Zero;
+    }
+
+    // Karşılaştırma için: şema, "www.", sondaki "/" ve #parça yok sayılır
+    static string NormUrl(string url)
+    {
+        url = url.Trim();
+        if (!url.Contains("://")) url = "https://" + url;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return url.ToLowerInvariant();
+        if (u.IsFile) return u.LocalPath.ToLowerInvariant();
+        var host = u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host[4..] : u.Host;
+        return (host + u.AbsolutePath.TrimEnd('/') + u.Query).ToLowerInvariant();
     }
 
     static List<ChromeOpenPage> Scan()
@@ -70,7 +94,7 @@ public static class ChromeWindows
                 var strip = w.FindFirst(TreeScope.Descendants, tabStripCond);
                 if (strip != null) tabs = strip.FindAll(TreeScope.Children, tabItemCond).Count;
 
-                result.Add(new ChromeOpenPage(profile?.Dir ?? "", profile?.Name ?? "", StripSuffix(title), url, tabs));
+                result.Add(new ChromeOpenPage(profile?.Dir ?? "", profile?.Name ?? "", StripSuffix(title), url, tabs, hwnd));
             }
             catch { }
         }

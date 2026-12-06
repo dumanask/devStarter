@@ -7,7 +7,8 @@ Ekran kenarına yapışan, açılır-kapanır bir proje başlatıcı. Bir projey
 - Sol, sağ veya üst kenara yerleşir; fare uzaklaşınca kendini gizler
 - Kart görünümü veya yalnızca simgelerden oluşan dar görünüm
 - Unity Hub projelerini, VS Code klasörlerini, Chrome profillerini, yer imlerini ve açık sayfalarını kendisi bulur
-- Unity projesi zaten açıksa ikinci kez açmaz, penceresini öne getirir
+- Zaten açık olanı yeniden açmaz, penceresini öne getirir (Unity projesi, Chrome penceresi, Gezgin klasörü, terminal, Blender dosyası, Visual Studio çözümü, çalışan uygulama)
+- Chrome sekme gruplarını bağlayabilirsin: proje açılınca grubun o anki sekmeleri tek pencerede açılır
 - Docker Desktop kapalıysa başlatır, hazır olunca `docker compose up -d` çalıştırır
 - Projelere simge, renk ve favori; düzenleme ve silme
 

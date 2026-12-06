@@ -15,6 +15,7 @@ public class LaunchTarget : ObservableObject
     string path = "";
     List<string> urls = new();
     string chromeProfile = "";
+    string chromeGroupId = "";
     string exeOverride = "";
     string args = "";
     string workingDir = "";
@@ -45,6 +46,12 @@ public class LaunchTarget : ObservableObject
 
     // Chrome: profil klasör adı (ör. "Profile 1")
     public string ChromeProfile { get => chromeProfile; set { if (Set(ref chromeProfile, value ?? "")) RaiseDisplay(); } }
+
+    // Chrome: bağlı kayıtlı sekme grubunun kimliği. Doluysa açarken grubun o anki sekmeleri açılır;
+    // Urls yalnızca grup bulunamazsa kullanılan son bilinen hâldir.
+    public string ChromeGroupId { get => chromeGroupId; set { if (Set(ref chromeGroupId, value ?? "")) { Raise(nameof(IsChromeGroup)); RaiseDisplay(); } } }
+
+    [JsonIgnore] public bool IsChromeGroup => kind == TargetKind.Chrome && chromeGroupId.Length > 0;
 
     // Boşsa program yolu otomatik bulunur
     public string ExeOverride { get => exeOverride; set => Set(ref exeOverride, value ?? ""); }
@@ -101,7 +108,8 @@ public class LaunchTarget : ObservableObject
 
     [JsonIgnore]
     public string Location => kind == TargetKind.Chrome
-        ? (urls.Count > 0 ? string.Join("\n", urls) : "Yeni pencere")
+        ? (chromeGroupId.Length > 0 ? "Chrome sekme grubu (güncel sekmeleri açılır)\n" : "")
+          + (urls.Count > 0 ? string.Join("\n", urls) : "Yeni pencere")
         : path;
 
     [JsonIgnore]
@@ -128,6 +136,7 @@ public class LaunchTarget : ObservableObject
         Path = path,
         Urls = new List<string>(urls),
         ChromeProfile = chromeProfile,
+        ChromeGroupId = chromeGroupId,
         ExeOverride = exeOverride,
         Args = args,
         WorkingDir = workingDir,

@@ -1,5 +1,8 @@
 using System.Collections;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -57,9 +60,11 @@ public partial class MainWindow : Window
             {
                 lastWorkArea = wa;
                 ApplyLayout();
+                ScheduleRecover();
             }
         };
         watchTimer.Start();
+        InitRecovery();
 
         hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         hideTimer.Tick += (_, _) =>
@@ -82,12 +87,111 @@ public partial class MainWindow : Window
         settings.Projects.CollectionChanged += (_, _) => AgentMonitor.Instance.Remap();
     }
 
-    // Uygulama ikinci kez başlatılınca (kısayol, Başlat menüsü) kenar çubuğunu kısa süre göster
+    // Uygulama ikinci kez başlatılınca (kısayol, Başlat menüsü) kenar çubuğunu kısa süre göster.
+    // Çizim kaybolmuşsa da geri gelsin diye pencere tazelenir.
     public void Reveal()
     {
+        RecoverWindow(force: true);
         Expand();
         CollapseLater();
     }
+
+    // ================= Görüntü tazeleme =================
+    // Saydam (katmanlı) WPF pencereleri, oturum açılırken ekran düzeni / DPI değişince ya da ekran kartı
+    // sürücüsü yeniden başlayınca çizimi bırakabiliyor: pencere "görünür" ve yerinde ama ekranda hiçbir şey
+    // çizilmiyor. Pencereyi gizleyip etkinleştirmeden yeniden göstermek çizimi geri getiriyor.
+    // Ekran / oturum / uyku olaylarında ve açılıştan sonra birkaç kez yapılır.
+
+    readonly DispatcherTimer recoverTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    int recoverPasses;
+
+    void InitRecovery()
+    {
+        recoverTimer.Tick += (_, _) =>
+        {
+            recoverTimer.Stop();
+            RecoverWindow(force: false);
+            // Ekran değişiklikleri art arda gelir: birkaç saniye sonra bir kez daha
+            if (--recoverPasses > 0)
+            {
+                recoverTimer.Interval = TimeSpan.FromSeconds(5);
+                recoverTimer.Start();
+            }
+        };
+
+        SystemEvents.DisplaySettingsChanged += OnSystemEvent;
+        SystemEvents.SessionSwitch += (_, e) =>
+        {
+            if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon
+                or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+                OnSystemEvent(null, EventArgs.Empty);
+        };
+        SystemEvents.PowerModeChanged += (_, e) =>
+        {
+            if (e.Mode == PowerModes.Resume) OnSystemEvent(null, EventArgs.Empty);
+        };
+        Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= OnSystemEvent;
+
+        SourceInitialized += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(this) is HwndSource source) source.AddHook(WndProc);
+        };
+
+        // Açılış: oturum yeni açıldıysa ekranlar ve sürücü ilk dakikada değişebilir
+        bool freshBoot = Environment.TickCount64 < TimeSpan.FromMinutes(10).TotalMilliseconds;
+        foreach (var seconds in freshBoot ? new[] { 4, 15, 45, 90 } : new[] { 4 })
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+            t.Tick += (_, _) =>
+            {
+                t.Stop();
+                RecoverWindow(force: false);
+            };
+            t.Start();
+        }
+    }
+
+    // SystemEvents kendi iş parçacığında gelir
+    void OnSystemEvent(object? sender, EventArgs e) => Dispatcher.BeginInvoke(ScheduleRecover);
+
+    void ScheduleRecover()
+    {
+        recoverPasses = 2;
+        recoverTimer.Stop();
+        recoverTimer.Interval = TimeSpan.FromMilliseconds(1500);
+        recoverTimer.Start();
+    }
+
+    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_DISPLAYCHANGE = 0x7E, WM_DPICHANGED = 0x2E0, WM_DWMCOMPOSITIONCHANGED = 0x31E;
+        if (msg is WM_DISPLAYCHANGE or WM_DPICHANGED or WM_DWMCOMPOSITIONCHANGED) ScheduleRecover();
+        return IntPtr.Zero;
+    }
+
+    void RecoverWindow(bool force)
+    {
+        var h = new WindowInteropHelper(this).Handle;
+        if (h == IntPtr.Zero || !IsVisible) return;
+        // Kullanıcı o an kenar çubuğuyla uğraşıyorsa bölme; sonra tekrar dene
+        if (!force && (keepOpen > 0 || IsMouseOver || Mouse.Captured != null))
+        {
+            ScheduleRecover();
+            return;
+        }
+        lastWorkArea = SystemParameters.WorkArea;
+        ApplyLayout();
+        ShowWindow(h, SW_HIDE);
+        ShowWindow(h, SW_SHOWNA);
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    const int SW_HIDE = 0, SW_SHOWNA = 8;
+    const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
+    static readonly IntPtr HWND_TOPMOST = new(-1);
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     void CollapseLater()
     {
@@ -482,6 +586,12 @@ public partial class MainWindow : Window
         }
         var notes = results.Where(r => !r.Ok || r.Message != null).ToList();
         if (notes.Count == 0) return;
+        // Hepsi zaten açıktıysa tek satır yeter
+        if (notes.Count == results.Count && notes.All(r => r.Ok && r.Message == OpenWindows.AlreadyOpen))
+        {
+            ShowToast(p.Name, "Zaten açıktı — pencereler öne getirildi.", false);
+            return;
+        }
         var body = string.Join("\n", notes.Select(r => $"{(r.Ok ? "✓" : "✕")} {r.Target.DisplayName}: {r.Message}"));
         ShowToast(p.Name, body, notes.Any(r => !r.Ok));
     }
